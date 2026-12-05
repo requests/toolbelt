@@ -57,6 +57,8 @@ class GuessAuth(auth.AuthBase):
 
     def handle_401(self, r, **kwargs):
         """Resends a request with auth headers, if needed."""
+        if r.status_code != 401:
+            return r
 
         www_authenticate = r.headers.get('www-authenticate', '').lower()
 
@@ -125,6 +127,8 @@ class GuessProxyAuth(GuessAuth):
         return self.proxy_auth.handle_407(r, **kwargs)
 
     def handle_407(self, r, **kwargs):
+        if r.status_code != 407:
+            return r
         proxy_authenticate = r.headers.get('Proxy-Authenticate', '').lower()
 
         if 'basic' in proxy_authenticate:

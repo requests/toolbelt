@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import requests
+import pytest
 import unittest
 try:
     from unittest import mock
@@ -8,6 +9,28 @@ except ImportError:
 
 from requests_toolbelt.auth.guess import GuessAuth, GuessProxyAuth
 from . import get_betamax
+
+
+@pytest.mark.parametrize('scheme', ['Basic', 'Digest'])
+@pytest.mark.parametrize('status', [200, 302, 403])
+@pytest.mark.parametrize('proxy', [False, True])
+def test_guess_auth_ignores_other_status_codes(scheme, status, proxy):
+    response = requests.Response()
+    response.status_code = status
+    if proxy:
+        auth = GuessProxyAuth(proxy_username='user', proxy_password='passwd')
+        response.headers['Proxy-Authenticate'] = scheme + ' realm="example"'
+        handler = auth.handle_407
+        method = '_handle_' + scheme.lower() + '_auth_407'
+    else:
+        auth = GuessAuth('user', 'passwd')
+        response.headers['WWW-Authenticate'] = scheme + ' realm="example"'
+        handler = auth.handle_401
+        method = '_handle_' + scheme.lower() + '_auth_401'
+    with mock.patch.object(auth, method) as retry:
+        result = handler(response)
+    retry.assert_not_called()
+    assert result is response
 
 
 class TestGuessAuth(unittest.TestCase):
@@ -55,6 +78,7 @@ class TestGuessProxyAuth(unittest.TestCase):
     @mock.patch('requests_toolbelt.auth.http_proxy_digest.HTTPProxyDigestAuth.handle_407')
     def test_handle_407_header_digest(self, mock_handle_407):
         r = requests.Response()
+        r.status_code = 407
         r.headers['Proxy-Authenticate'] = 'Digest nonce="d2b19757d3d656a283c99762cbd1097b", opaque="1c311ad1cc6e6183b83bc75f95a57893", realm="me@kennethreitz.com", qop=auth'
 
         guess_auth = GuessProxyAuth(None, None, "user", "passwd")
@@ -67,6 +91,7 @@ class TestGuessProxyAuth(unittest.TestCase):
     def test_handle_407_header_basic(self, extract_cookies_to_jar, proxy_auth_call):
         req = mock.Mock()
         r = mock.Mock()
+        r.status_code = 407
         r.headers = dict()
         r.request.copy.return_value = req
 

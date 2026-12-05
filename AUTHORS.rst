@@ -57,3 +57,5 @@ Patches and Suggestions
 - Chris van Marle (https://github.com/qistoph)
 
 - Florence Blanc-Renaud <flo@redhat.com> (@flo-renaud)
+
+- longint2 (https://github.com/longint2)
