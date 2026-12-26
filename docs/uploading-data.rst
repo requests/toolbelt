@@ -30,6 +30,24 @@ example of how to use it is like this:
     r = requests.post('http://httpbin.org/post', data=m,
                       headers={'Content-Type': m.content_type})
 
+For a binary upload, open the file in binary mode and keep it open until
+the request finishes. Use the file's media type as the third item in the
+tuple, or ``application/octet-stream`` for arbitrary binary data:
+
+.. code-block:: python
+
+    with open('data.bin', 'rb') as f:
+        m = MultipartEncoder(
+            fields={'file': ('data.bin', f, 'application/octet-stream')}
+        )
+        r = requests.post(url, data=m, headers={'Content-Type': m.content_type})
+
+The encoder's ``encoding`` argument controls how text is encoded. It leaves
+the bytes read from the file unchanged. The request's ``Content-Type``
+includes the multipart boundary, so use ``m.content_type`` for that header.
+To verify a checksum on the server, compare the uploaded file part with
+the original file. The full request body also contains headers and boundaries.
+
 The :class:`~requests_toolbelt.multipart.encoder.MultipartEncoder` has the
 ``.to_string()`` convenience method, as well. This method renders the
 multipart body into a string. This is useful when developing your code,
