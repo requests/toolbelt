@@ -35,9 +35,17 @@ def _get_proxy_information(response):
     return None
 
 
-def _format_header(name, value):
-    return (_coerce_to_bytes(name) + b': ' + _coerce_to_bytes(value) +
-            b'\r\n')
+def _header_names(names):
+    if isinstance(names, compat.basestring):
+        names = (names,)
+    return frozenset(_coerce_to_bytes(name).lower() for name in names)
+
+
+def _format_header(name, value, redact_headers=()):
+    name = _coerce_to_bytes(name)
+    if redact_headers and name.lower() in redact_headers:
+        value = b'[REDACTED]'
+    return name + b': ' + _coerce_to_bytes(value) + b'\r\n'
 
 
 def _build_request_path(url, proxy_info):
@@ -54,7 +62,8 @@ def _build_request_path(url, proxy_info):
     return request_path, uri
 
 
-def _dump_request_data(request, prefixes, bytearr, proxy_info=None):
+def _dump_request_data(request, prefixes, bytearr, proxy_info=None,
+                       redact_headers=()):
     if proxy_info is None:
         proxy_info = {}
 
@@ -67,11 +76,12 @@ def _dump_request_data(request, prefixes, bytearr, proxy_info=None):
 
     # <prefix>Host: <request-host> OR host header specified by user
     headers = request.headers.copy()
-    host_header = _coerce_to_bytes(headers.pop('Host', uri.netloc))
-    bytearr.extend(prefix + b'Host: ' + host_header + b'\r\n')
+    host_header = headers.pop('Host', uri.netloc)
+    bytearr.extend(prefix + _format_header('Host', host_header,
+                                           redact_headers))
 
     for name, value in headers.items():
-        bytearr.extend(prefix + _format_header(name, value))
+        bytearr.extend(prefix + _format_header(name, value, redact_headers))
 
     bytearr.extend(prefix + b'\r\n')
     if request.body:
@@ -85,7 +95,7 @@ def _dump_request_data(request, prefixes, bytearr, proxy_info=None):
     bytearr.extend(b'\r\n')
 
 
-def _dump_response_data(response, prefixes, bytearr):
+def _dump_response_data(response, prefixes, bytearr, redact_headers=()):
     prefix = prefixes.response
     # Let's interact almost entirely with urllib3's response
     raw = response.raw
@@ -101,7 +111,8 @@ def _dump_response_data(response, prefixes, bytearr):
     headers = raw.headers
     for name in headers.keys():
         for value in headers.getlist(name):
-            bytearr.extend(prefix + _format_header(name, value))
+            header = _format_header(name, value, redact_headers)
+            bytearr.extend(prefix + header)
 
     bytearr.extend(prefix + b'\r\n')
 
@@ -116,7 +127,7 @@ def _coerce_to_bytes(data):
 
 
 def dump_response(response, request_prefix=b'< ', response_prefix=b'> ',
-                  data_array=None):
+                  data_array=None, redact_headers=()):
     """Dump a single request-response cycle's information.
 
     This will take a response object and dump only the data that requests can
@@ -143,23 +154,30 @@ def dump_response(response, request_prefix=b'< ', response_prefix=b'> ',
     :param data_array: (*optional*)
         Bytearray to which we append the request-response cycle data
     :type data_array: :class:`bytearray`
+    :param redact_headers: (*optional*)
+        Header names to mask in requests and responses, ignoring case.
+        URLs and bodies are unchanged.
     :returns: Formatted bytes of request and response information.
     :rtype: :class:`bytearray`
     """
     data = data_array if data_array is not None else bytearray()
     prefixes = PrefixSettings(request_prefix, response_prefix)
+    _dump_response(response, prefixes, data, _header_names(redact_headers))
+    return data
 
+
+def _dump_response(response, prefixes, data, redact_headers):
     if not hasattr(response, 'request'):
         raise ValueError('Response has no associated request')
 
     proxy_info = _get_proxy_information(response)
     _dump_request_data(response.request, prefixes, data,
-                       proxy_info=proxy_info)
-    _dump_response_data(response, prefixes, data)
-    return data
+                       proxy_info=proxy_info, redact_headers=redact_headers)
+    _dump_response_data(response, prefixes, data, redact_headers)
 
 
-def dump_all(response, request_prefix=b'< ', response_prefix=b'> '):
+def dump_all(response, request_prefix=b'< ', response_prefix=b'> ',
+             redact_headers=()):
     """Dump all requests and responses including redirects.
 
     This takes the response returned by requests and will dump all
@@ -184,15 +202,20 @@ def dump_all(response, request_prefix=b'< ', response_prefix=b'> '):
     :param response_prefix: (*optional*)
         Bytes to prefix each line of the response data
     :type response_prefix: :class:`bytes`
+    :param redact_headers: (*optional*)
+        Header names to mask in requests and responses, ignoring case.
+        URLs and bodies are unchanged.
     :returns: Formatted bytes of request and response information.
     :rtype: :class:`bytearray`
     """
     data = bytearray()
 
+    prefixes = PrefixSettings(request_prefix, response_prefix)
+    redact_headers = _header_names(redact_headers)
     history = list(response.history[:])
     history.append(response)
 
     for response in history:
-        dump_response(response, request_prefix, response_prefix, data)
+        _dump_response(response, prefixes, data, redact_headers)
 
     return data
