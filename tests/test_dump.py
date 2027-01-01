@@ -335,6 +335,33 @@ class TestResponsePublicFunctions(RequestResponseMixin):
 
     """Excercise public functions using responses."""
 
+    def test_redact_headers(self):
+        """Mask selected headers without changing the original messages."""
+        self.configure_request(url='http://example.com/', method='GET',
+                               headers={'Authorization': 'token',
+                                        'Accept': 'text/plain'})
+        self.configure_response(content=b'body')
+        self.configure_httpresponse()
+        self.httpresponse.headers.add('Set-Cookie', 'first=1')
+        self.httpresponse.headers.add('Set-Cookie', 'second=2')
+
+        original = dump.dump_response(self.response)
+        data = dump.dump_response(
+            self.response, redact_headers=['authorization', b'SET-COOKIE',
+                                           'Host'])
+        assert b'< Authorization: [REDACTED]\r\n' in data
+        assert b'< Host: [REDACTED]\r\n' in data
+        assert data.count(b'> Set-Cookie: [REDACTED]\r\n') == 2
+        assert b'token' not in data
+        assert b'first=1' not in data
+        assert b'second=2' not in data
+        assert b'< Accept: text/plain\r\n' in data
+        assert data.endswith(b'body')
+        assert b'token' in original
+        assert b'token' not in dump.dump_response(
+            self.response, redact_headers='Authorization')
+        assert original == dump.dump_response(self.response)
+
     def test_dump_response_fails_without_request(self):
         """Show that a response without a request raises a ValueError."""
         del self.response.request
@@ -403,3 +430,7 @@ class TestDumpRealResponses(object):
         assert b'< GET /relative-redirect/1 HTTP/1.1\r\n' in arr
         assert b'> Location: /get\r\n' in arr
         assert b'< GET /get HTTP/1.1\r\n' in arr
+
+        masked = dump.dump_all(response, redact_headers=iter(['host']))
+        assert masked.count(b'< Host: [REDACTED]\r\n') == 6
+        assert b'< Host: httpbin.org' not in masked
